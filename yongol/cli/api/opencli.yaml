@@ -1,5 +1,5 @@
 opencliVersion: 1.0.0-alpha.16
-info: {title: logman, version: "0.1.0", binary: logman, summary: 운영 로그를 승인 범위 안에서 제공한다.}
+info: {title: logman, version: "0.0.1", binary: logman, summary: 운영 로그를 승인 범위 안에서 제공한다.}
 commands:
   "logman serve":
     kind: action

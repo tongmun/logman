@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LogMan
-  version: 0.1.0
+  version: 0.0.1
   description: 통문이 인증하고 RoleMan이 열람을 허용한 고정 대시보드만 제공한다.
 tags:
 - name: web

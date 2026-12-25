@@ -2,7 +2,7 @@ apiVersion: yongol/v1
 kind: Project
 metadata:
   name: logman
-  version: "0.1.0"
+  version: "0.0.1"
   description: 승인된 Grafana 화면과 내부 감사 실시간 로그를 제공한다.
 roles: []
 backend:

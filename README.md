@@ -1,6 +1,6 @@
 # LogMan
 
-![버전 v0.1.0](https://img.shields.io/badge/version-v0.1.0-444444) [![통문 설치판 v0.0.1](https://img.shields.io/badge/tongctl-v0.0.1-222222)](https://github.com/tongmun/tongctl/releases/tag/v0.0.1)
+![버전 v0.0.1](https://img.shields.io/badge/version-v0.0.1-444444) [![통문 설치판 v0.0.1](https://img.shields.io/badge/tongctl-v0.0.1-222222)](https://github.com/tongmun/tongctl/releases/tag/v0.0.1)
 
 통문에 로그인한 사용자가 고정 Grafana 대시보드를 보고, 인증된 AuditMan이 허용된 서비스의 실시간 운영 로그를 읽도록 중계한다. 용골로 CLI와 HTTP 계약을 함께 생성한다.
 

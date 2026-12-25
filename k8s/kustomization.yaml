@@ -13,4 +13,4 @@ configMapGenerator:
     files: [config/dashboards.yaml, config/datasources.yaml, config/overview.json]
 images:
   - name: logman
-    newTag: 0.1.0
+    newTag: 0.0.1

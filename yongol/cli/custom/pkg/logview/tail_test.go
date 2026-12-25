@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -224,5 +225,97 @@ func TestTailCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("취소 후에도 끝나지 않음")
+	}
+}
+func TestTailLeaseRejected(t *testing.T) {
+	loki, _ := mockLoki(t, true)
+	var calls atomic.Int32
+	now := time.Now()
+	lim := defaultTailLimits
+	lim.duration = time.Second
+	lim.lease = &tailLease{
+		version: 3,
+		until:   now.Add(500 * time.Millisecond),
+		renewAt: now.Add(100 * time.Millisecond),
+		renew: func(context.Context) bool {
+			calls.Add(1)
+			return false
+		},
+	}
+
+	body := runTail(t, loki, lim).Body.String()
+
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("갱신 호출 %d번, 기대 1번", n)
+	}
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	wantGap(t, lines[len(lines)-1], "authorization_changed")
+	if strings.Contains(body, `"renewed"`) {
+		t.Fatalf("거절 뒤 갱신 줄 출력: %s", body)
+	}
+}
+
+func TestTailLeaseRenewedOnce(t *testing.T) {
+	loki, _ := mockLoki(t, true)
+	var calls atomic.Int32
+	now := time.Now()
+	until := now.Add(500 * time.Millisecond)
+	lim := defaultTailLimits
+	lim.duration = time.Second
+	lim.lease = &tailLease{
+		version: 3,
+		until:   until,
+		renewAt: now.Add(100 * time.Millisecond),
+		renew: func(context.Context) bool {
+			calls.Add(1)
+			return true
+		},
+	}
+
+	body := runTail(t, loki, lim).Body.String()
+
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("갱신 호출 %d번, 기대 1번", n)
+	}
+	renewed := 0
+	for _, line := range strings.Split(strings.TrimSpace(body), "\n") {
+		var got struct {
+			Renewed *int64 `json:"renewed"`
+			Expires int64  `json:"expires_unix_ms"`
+		}
+		if err := json.Unmarshal([]byte(line), &got); err != nil {
+			t.Fatalf("JSON 아님 %q: %v", line, err)
+		}
+		if got.Renewed == nil {
+			continue
+		}
+		renewed++
+		if *got.Renewed != 3 || got.Expires < until.UnixMilli() {
+			t.Fatalf("갱신 줄: %s", line)
+		}
+	}
+	if renewed != 1 {
+		t.Fatalf("갱신 줄 %d개, 기대 1개: %s", renewed, body)
+	}
+}
+
+func TestRenewalPreservesBudgetAndDeadline(t *testing.T) {
+	w := httptest.NewRecorder()
+	now := time.Now()
+	lease := &tailLease{version: 3, until: now.Add(time.Second), renew: func(context.Context) bool { return true }}
+	lim := defaultTailLimits
+	lim.lease = lease
+	out := &tailWriter{w: w, rc: http.NewResponseController(w), lim: lim, sent: 199, written: 99}
+	if !out.renewLease(context.Background()) || out.sent != 199 || out.written <= 99 {
+		t.Fatal("budget reset")
+	}
+	s := &server{services: []string{"api-1"}}
+	n, ok := s.forward(context.Background(), out, []byte(lokiMessage(t, "api-1", goodLine, goodLine)))
+	if ok || n != 1 || out.sent != 200 || out.renewLease(context.Background()) {
+		t.Fatal("count limit")
+	}
+	lease.until = now
+	if out.write([]byte(goodLine)) {
+		t.Fatal("expired write")
 	}
 }

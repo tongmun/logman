@@ -19,7 +19,17 @@ const tailClientID = "spiffe://tongmun.com/ns/auditman/sa/auditman"
 // gapReserve는 바이트 상한에 닿아도 마지막 gap을 쓸 수 있게 남겨 두는 크기다.
 const gapReserve = 256
 
+const grantDuration = 55 * time.Second
+const renewAfter = 45 * time.Second
+
+type tailLease struct {
+	version        int64
+	until, renewAt time.Time
+	renew          func(context.Context) bool
+}
+
 type tailLimits struct {
+	lease     *tailLease
 	duration  time.Duration // 연결 하나의 최대 시간
 	bytes     int           // 연결 하나의 최대 출력 크기
 	frame     int64         // Loki 메시지 하나의 최대 크기
@@ -132,6 +142,15 @@ func (s *server) tailWith(w http.ResponseWriter, r *http.Request, lim tailLimits
 
 	idle := time.NewTicker(lim.idle)
 	defer idle.Stop()
+	// 재인가 중에는 같은 실시간 소켓을 유지한다. readTail은 한 프레임만
+	// 들고 대기하며, 판정 실패 시 후속 프레임을 쓰지 않고 연결을 닫는다.
+	var renew <-chan time.Time
+	var timer *time.Timer
+	if lim.lease != nil {
+		timer = time.NewTimer(time.Until(lim.lease.renewAt))
+		defer timer.Stop()
+		renew = timer.C
+	}
 	ping := time.NewTicker(lim.ping)
 	defer ping.Stop()
 
@@ -140,6 +159,11 @@ func (s *server) tailWith(w http.ResponseWriter, r *http.Request, lim tailLimits
 		case <-ctx.Done():
 			out.finish(ctx)
 			return
+		case <-renew:
+			if !out.renewLease(ctx) {
+				return
+			}
+			timer.Reset(time.Until(lim.lease.renewAt))
 		case <-ping.C:
 			// 실패는 읽기 쪽에서 단절로 드러난다.
 			_ = conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(lim.write))
@@ -378,8 +402,39 @@ func (t *tailWriter) writeGap(reason string, count int) bool {
 	return err == nil && t.write(line)
 }
 
+func (t *tailWriter) renewLease(ctx context.Context) bool {
+	lease := t.lim.lease
+	start := time.Now()
+	if !start.Before(lease.until) || t.sent >= 200 {
+		return false
+	}
+	check, cancel := context.WithDeadline(ctx, lease.until)
+	defer cancel()
+	if !lease.renew(check) || check.Err() != nil {
+		t.gap("authorization_changed", 0)
+		return false
+	}
+	until := start.Add(grantDuration)
+	data, err := json.Marshal(map[string]int64{"renewed": lease.version, "expires_unix_ms": until.UnixMilli()})
+	if err != nil || !t.write(data) || !time.Now().Before(lease.until) {
+		return false
+	}
+	lease.until = until
+	lease.renewAt = start.Add(renewAfter)
+	return true
+}
+
 func (t *tailWriter) write(line []byte) bool {
-	_ = t.rc.SetWriteDeadline(time.Now().Add(t.lim.write))
+	deadline := time.Now().Add(t.lim.write)
+	if l := t.lim.lease; l != nil {
+		if !time.Now().Before(l.until) {
+			return false
+		}
+		if deadline.After(l.until) {
+			deadline = l.until
+		}
+	}
+	_ = t.rc.SetWriteDeadline(deadline)
 	n, err := t.w.Write(append(line, '\n'))
 	t.written += n
 	if err != nil || t.rc.Flush() != nil {

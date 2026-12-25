@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -99,25 +100,25 @@ func Close(_ tm.Context, _ tm.Backing) error {
 	return srv.srv.Close()
 }
 
-func (s *server) allow(ctx context.Context, service, session string) (int64, error) {
+func (s *server) allow(ctx context.Context, service, session string) (bool, int64, error) {
 	var id [16]byte
 	if _, e := rand.Read(id[:]); e != nil {
-		return 0, e
+		return false, 0, e
 	}
 	key := hex.EncodeToString(id[:])
 	input, _ := json.Marshal(map[string]any{"request_id": key, "actor": "tomun/auditman", "session": "stream/" + session, "resource": "log/" + service + "/" + service + "/live", "action": "read", "paths": []string{}, "conditions_ok": true})
 	req, e := http.NewRequestWithContext(ctx, "POST", s.roleURL+"/v1/authorize", bytes.NewReader(input))
 	if e != nil {
-		return 0, e
+		return false, 0, e
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, e := s.auth.Do(req)
 	if e != nil {
-		return 0, e
+		return false, 0, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return 0, errors.New("authorization unavailable")
+		return false, 0, errors.New("authorization unavailable")
 	}
 	var a struct {
 		ID       string `json:"request_id"`
@@ -127,20 +128,20 @@ func (s *server) allow(ctx context.Context, service, session string) (int64, err
 	}
 	raw, e := io.ReadAll(io.LimitReader(resp.Body, 16385))
 	if e != nil || len(raw) > 16384 || json.Unmarshal(raw, &a) != nil || a.ID != key || a.Version < 1 || len(a.Trace) == 0 {
-		return 0, errors.New("decision invalid")
+		return false, 0, errors.New("decision invalid")
 	}
 	for _, step := range a.Trace {
 		if strings.TrimSpace(step) == "" {
-			return 0, errors.New("trace invalid")
+			return false, 0, errors.New("trace invalid")
 		}
 	}
 	if a.Decision == "deny" || a.Decision == "insufficient" {
-		return 0, nil
+		return false, a.Version, nil
 	}
 	if a.Decision != "allow" {
-		return 0, errors.New("unknown decision")
+		return false, 0, errors.New("unknown decision")
 	}
-	return a.Version, nil
+	return true, a.Version, nil
 }
 
 func (s *server) audit(w http.ResponseWriter, r *http.Request) {
@@ -160,27 +161,57 @@ func (s *server) audit(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	view := &server{loki: s.loki}
-	var version int64
-	for _, service := range s.services {
-		v, e := s.allow(ctx, service, hex.EncodeToString(session[:]))
-		if e != nil || (v != 0 && version != 0 && v != version) {
-			w.WriteHeader(503)
-			return
-		}
-		if v > 0 {
-			view.services = append(view.services, service)
-			version = v
-		}
+	started := time.Now()
+	sessionID := hex.EncodeToString(session[:])
+	services, version, e := s.auditScope(r.Context(), sessionID)
+	if e != nil {
+		w.WriteHeader(503)
+		return
 	}
-	if len(view.services) == 0 {
+	if len(services) == 0 {
 		w.WriteHeader(403)
 		return
 	}
+	view := &server{loki: s.loki, services: services}
 	w.Header().Set("X-Roleman-Version", strconv.FormatInt(version, 10))
 	lim := defaultTailLimits
-	lim.duration = 55 * time.Second
+	if h := r.Header.Values("X-Logman-Renewal"); len(h) == 1 && h[0] == "v1" {
+		lease := &tailLease{version: version, until: started.Add(grantDuration), renewAt: started.Add(renewAfter)}
+		lease.renew = func(ctx context.Context) bool {
+			next, v, err := s.auditScope(ctx, sessionID)
+			return err == nil && v == version && slices.Equal(next, services)
+		}
+		for _, cert := range r.TLS.VerifiedChains[0] {
+			lim.duration = min(lim.duration, time.Until(cert.NotAfter))
+		}
+		if lim.duration <= 0 {
+			w.WriteHeader(403)
+			return
+		}
+		lim.lease = lease
+		w.Header().Set("X-Logman-Renewal", "v1")
+		w.Header().Set("X-Logman-Expires", strconv.FormatInt(lease.until.UnixMilli(), 10))
+	} else {
+		lim.duration = grantDuration
+	}
 	view.tailWith(w, r, lim)
+}
+
+// 조회 권한이 없는 대상도 같은 정책 버전에서 판정했는지 확인한다.
+func (s *server) auditScope(parent context.Context, session string) ([]string, int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	var services []string
+	var version int64
+	for _, service := range s.services {
+		allowed, v, err := s.allow(ctx, service, session)
+		if err != nil || (version != 0 && v != version) {
+			return nil, 0, errors.New("authorization inconsistent")
+		}
+		version = v
+		if allowed {
+			services = append(services, service)
+		}
+	}
+	return services, version, ctx.Err()
 }

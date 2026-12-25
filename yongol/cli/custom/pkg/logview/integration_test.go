@@ -107,7 +107,7 @@ func mutual(t *testing.T, h http.HandlerFunc, id string) (string, *http.Client) 
 }
 
 func TestRoleScopedTail(t *testing.T) {
-	var revoke atomic.Bool
+	var revoke, mixed atomic.Bool
 	role, auth := mutual(t, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			RequestID                        string `json:"request_id"`
@@ -121,7 +121,11 @@ func TestRoleScopedTail(t *testing.T) {
 		if req.Resource == "log/api-1/api-1/live" && !revoke.Load() {
 			d = "allow"
 		}
-		fmt.Fprintf(w, `{"decision":"%s","request_id":"%s","version":3,"trace":["test"]}`, d, req.RequestID)
+		version := 3
+		if d == "deny" && mixed.Load() {
+			version = 4
+		}
+		fmt.Fprintf(w, `{"decision":"%s","request_id":"%s","version":%d,"trace":["test"]}`, d, req.RequestID, version)
 	}, "spiffe://tongmun.com/ns/logman/sa/logman")
 	loki, seen := mockLoki(t, false, lokiMessage(t, "api-1", goodLine))
 	s := &server{loki: loki, roleURL: role, auth: auth, services: []string{"api-1", "other"}, busy: make(chan struct{}, 1)}
@@ -138,6 +142,31 @@ func TestRoleScopedTail(t *testing.T) {
 	if (<-seen).Query().Get("query") != `{service_name=~"api-1"}` {
 		t.Error("wrong service scope")
 	}
+	if res.Header.Get("X-Logman-Renewal") != "" {
+		t.Fatal("legacy negotiated without request")
+	}
+	req, _ := http.NewRequest("GET", endpoint+"/v1/tail", nil)
+	req.Header.Set("X-Logman-Renewal", "v1")
+	res, e = client.Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, e = io.ReadAll(res.Body)
+	res.Body.Close()
+	if e != nil || res.StatusCode != 200 || res.Header.Get("X-Logman-Renewal") != "v1" || res.Header.Get("X-Logman-Expires") == "" || !strings.Contains(string(raw), goodLine) {
+		t.Fatal("negotiation")
+	}
+	<-seen
+	mixed.Store(true)
+	res, e = client.Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	res.Body.Close()
+	if res.StatusCode != 503 {
+		t.Fatal("mixed policy versions")
+	}
+	mixed.Store(false)
 	revoke.Store(true)
 	res, e = client.Get(endpoint + "/v1/tail")
 	if e != nil {

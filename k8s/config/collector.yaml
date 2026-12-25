@@ -1,0 +1,48 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        max_request_body_size: 1048576
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 144
+    spike_limit_mib: 32
+  filter:
+    error_mode: propagate
+    log_conditions:
+      - 'not IsMatch(resource.attributes["service.name"], "^[a-z][a-z0-9-]{0,62}$")'
+      - 'resource.attributes["service.name"] != log.attributes["service"] or resource.attributes["service.version"] != log.attributes["version"]'
+      - 'not IsMatch(log.attributes["version"], "^v?[0-9]+[.][0-9]+[.][0-9]+([-+][a-zA-Z0-9.-]{1,40})?$")'
+      - 'not IsMatch(log.attributes["level"], "^(DEBUG|INFO|WARN|ERROR)$")'
+      - 'not IsMatch(log.attributes["event"], "^[a-z][a-z0-9_.-]{0,63}$")'
+      - 'not IsMatch(log.attributes["reason"], "^[a-z][a-z0-9_.-]{0,63}$")'
+      - 'not IsMatch(log.attributes["result"], "^(ok|error|denied|dropped)$")'
+      - 'not IsMatch(log.attributes["trace_id"], "^[a-f0-9]{32}$")'
+      - 'not IsMatch(log.attributes["timestamp"], "^[0-9T:.Z-]{20,36}$")'
+      - 'not IsMatch(log.attributes["operation"], "^[A-Za-z][A-Za-z0-9_. -]{0,63}$")'
+      - 'not IsInt(log.attributes["duration_ms"])'
+  transform:
+    error_mode: propagate
+    log_statements:
+      - keep_keys(resource.attributes, ["service.name","service.version"])
+      - keep_keys(log.attributes, ["timestamp","service","version","level","event","trace_id","operation","result","reason","duration_ms"])
+      - set(log.body, log.attributes)
+      - set(log.severity_text, log.attributes["level"])
+      - keep_keys(log.attributes, [])
+      - keep_keys(scope.attributes, [])
+      - set(scope.name, "yongol")
+      - set(scope.version, "")
+exporters:
+  otlp_http:
+    endpoint: http://loki:3100/otlp
+    sending_queue:
+      queue_size: 128
+      num_consumers: 2
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter, transform]
+      exporters: [otlp_http]

@@ -1,0 +1,11 @@
+{
+  "title":"Overview","uid":"logman","schemaVersion":41,"version":1,
+  "editable":false,"timezone":"browser","refresh":"30s",
+  "time":{"from":"now-15m","to":"now"},
+  "annotations":{"list":[]},"templating":{"list":[]},
+  "panels":[{"id":1,"title":"최근 15분 · 운영 로그 200건","type":"logs",
+    "datasource":{"type":"loki","uid":"loki"},
+    "gridPos":{"h":20,"w":24,"x":0,"y":0},
+    "options":{"showTime":true,"wrapLogMessage":true},
+    "targets":[{"expr":"{service_name=~\".+\"}","refId":"A","queryType":"range","maxLines":200,"datasource":{"type":"loki","uid":"loki"}}]}]
+}

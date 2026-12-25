@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: logman
+resources:
+  - stack.yaml
+  - network.yaml
+configMapGenerator:
+  - name: collector-config
+    files: [config/collector.yaml]
+  - name: loki-config
+    files: [config/loki.yaml]
+  - name: grafana-config
+    files: [config/dashboards.yaml, config/datasources.yaml, config/overview.json]
+images:
+  - name: logman
+    newTag: 0.1.0

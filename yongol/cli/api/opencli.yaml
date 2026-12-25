@@ -1,0 +1,11 @@
+opencliVersion: 1.0.0-alpha.16
+info: {title: logman, version: "0.1.0", binary: logman, summary: 운영 로그를 승인 범위 안에서 제공한다.}
+commands:
+  "logman serve":
+    kind: action
+    summary: Grafana 대시보드와 감사맨 전용 실시간 열람을 시작한다.
+    description: |
+      통문에서 승인한 브라우저 요청은 8080, 감사맨의 mTLS 요청은 8443에서 받는다.
+      LOGMAN_GRAFANA_URL, LOGMAN_LOKI_URL, LOGMAN_AUDIT_SERVICES 및 인증서와
+      RoleMan 설정은 README를 참고한다. 로그 원문은 MsgMan으로 전송하지 않는다.
+    x-tangdown: Serve

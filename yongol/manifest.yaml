@@ -1,0 +1,21 @@
+apiVersion: yongol/v1
+kind: Project
+metadata:
+  name: logman
+  version: "0.1.0"
+  description: 승인된 Grafana 화면과 내부 감사 실시간 로그를 제공한다.
+roles: []
+backend:
+  module: logman
+  controller: [opencli, openapi]
+  auth:
+    type: tongmun
+  http:
+    port: 8080
+    body_limit: 64KiB
+    header_limit: 32KiB
+  observability:
+    metrics: {enabled: false}
+  tangdown: ko
+frontend:
+  enabled: false

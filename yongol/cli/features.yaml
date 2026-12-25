@@ -1,0 +1,81 @@
+features:
+- id: core
+  name: 로그 열람
+  desc: 로그 열람을 준비한다.
+  ops:
+  - op: Serve
+    path: logman serve
+    desc: 브라우저와 감사 전용 열람을 준비한다.
+    public: true
+- id: web
+  name: 운영 로그
+  desc: 고정 대시보드만 열람한다.
+  ops:
+  - op: ViewLogs
+    path: GET /logman/
+    desc: 로그 화면 진입 조회
+    public: true
+  - op: Overview
+    path: GET /logman/d/logman/overview
+    desc: 대시보드 조회
+    public: true
+  - op: BuildAsset
+    path: GET /logman/public/build/{asset}
+    desc: 빌드 자산 조회
+    public: true
+  - op: ImageAsset
+    path: GET /logman/public/build/img/{asset}
+    desc: 아이콘 조회
+    public: true
+  - op: FontAsset
+    path: GET /logman/public/fonts/inter/{asset}
+    desc: 글꼴 조회
+    public: true
+  - op: LokiModule
+    path: GET /logman/public/plugins/loki/module.js
+    desc: Loki 모듈 조회
+    public: true
+  - op: Preferences
+    path: GET /logman/apis/preferences.grafana.app/v1/namespaces/default/preferences/merged
+    desc: 환경설정 조회
+    public: true
+  - op: Discover
+    path: GET /logman/apis/discovery/v1alpha2/manifests
+    desc: 탐색 정보 조회
+    public: true
+  - op: DashboardApi
+    path: GET /logman/apis/dashboard.grafana.app/
+    desc: 화면 버전 조회
+    public: true
+  - op: Dashboard
+    path: GET /logman/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/logman/dto
+    desc: 화면 명세 조회
+    public: true
+  - op: Rules
+    path: GET /logman/api/prometheus/grafana/api/v1/rules
+    desc: 기본 규칙 조회
+    public: true
+  - op: Annotations
+    path: GET /logman/api/annotations
+    desc: 주석 조회
+    public: true
+  - op: Flags
+    path: POST /logman/ofrep/v1/evaluate/flags
+    desc: 기능 목록 조회
+    public: true
+  - op: Query
+    path: POST /logman/api/ds/query
+    desc: 로그 검색 조회
+    public: true
+  - op: LogoAsset
+    path: GET /logman/public/build/static/img/{asset}
+    desc: 로고 조회
+    public: true
+  - op: IconAsset
+    path: GET /logman/public/build/img/icons/unicons/{asset}
+    desc: 아이콘 묶음 조회
+    public: true
+  - op: RobotoAsset
+    path: GET /logman/public/fonts/roboto/{asset}
+    desc: 보조 글꼴 조회
+    public: true

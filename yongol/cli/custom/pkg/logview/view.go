@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 	service "github.com/tangine/tangstd/go/pkg/errors"
 )
 
-const home = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/logman/d/logman/overview?kiosk"><title>LogMan</title></head><body><a href="/logman/d/logman/overview?kiosk">운영 로그 보기</a></body></html>`
+const home = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/logman/d/logman/overview?kiosk&amp;theme=light"><meta name="viewport" content="width=device-width, initial-scale=1"><title>운영 로그 · 통문</title></head><body><a href="/logman/d/logman/overview?kiosk&amp;theme=light">운영 로그 보기</a></body></html>`
 const logQuery = `{"queries":[{"refId":"A","datasource":{"type":"loki","uid":"loki"},"expr":"{service_name=~\".+\"}","maxLines":200,"queryType":"range","intervalMs":500,"maxDataPoints":1408}],"from":"%d","to":"%d"}`
 
 var staticName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}\.(js|css|woff2|svg|png)$`)
@@ -29,6 +30,22 @@ var getPaths = map[string]bool{
 	"/logman/apis/discovery/v1alpha2/manifests":                                      true,
 	"/logman/apis/dashboard.grafana.app/":                                            true,
 	"/logman/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/logman/dto": true,
+}
+
+// 통문은 외부 입력의 로컬 표시를 버리고 루프백 전용 리스너에서만 이 헤더를 채운다.
+func sameWebOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 {
+		return false
+	}
+	local := r.Header.Values("X-Tongmun-Local-Origin")
+	if len(local) == 0 {
+		return strings.EqualFold(origins[0], "https://"+r.Host)
+	}
+	port, ok := strings.CutPrefix(r.Host, "localhost:")
+	n, err := strconv.ParseUint(port, 10, 16)
+	return ok && err == nil && n >= 1024 && port == strconv.FormatUint(n, 10) &&
+		len(local) == 1 && local[0] == "http://"+r.Host && origins[0] == local[0]
 }
 
 func fixed(r *http.Request, asset string, now time.Time) (body string, ok bool) {
@@ -43,8 +60,7 @@ func fixed(r *http.Request, asset string, now time.Time) (body string, ok bool) 
 		dir, file := path.Split(p)
 		return "", asset == file && staticName.MatchString(file) && !strings.Contains(file, "..") && (dir == "/logman/public/build/static/img/" || dir == "/logman/public/build/img/icons/unicons/" || dir == "/logman/public/fonts/roboto/" || dir == "/logman/public/build/" || dir == "/logman/public/build/img/" || dir == "/logman/public/fonts/inter/")
 	}
-	origin := r.Header.Values("Origin")
-	if r.Method != "POST" || len(origin) != 1 || !strings.EqualFold(origin[0], "https://"+r.Host) {
+	if r.Method != "POST" || !sameWebOrigin(r) {
 		return "", false
 	}
 	switch p {

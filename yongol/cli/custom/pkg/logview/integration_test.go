@@ -24,7 +24,7 @@ func TestFixedDashboard(t *testing.T) {
 	var calls atomic.Int32
 	g := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || !strings.HasPrefix(r.Header.Get("X-Webauth-User"), "reader-") || r.URL.RawQuery != "" {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Tongmun-Local-Origin") != "" || r.Header.Get("Origin") != "" || !strings.HasPrefix(r.Header.Get("X-Webauth-User"), "reader-") || r.URL.RawQuery != "" {
 			t.Error("untrusted metadata relayed")
 		}
 		var body struct {
@@ -59,6 +59,13 @@ func TestFixedDashboard(t *testing.T) {
 	req.Header.Add("X-Tongmun-Email", "viewer@example.org")
 	if _, _, e := s.read(context.Background(), req, "viewer@example.org", ""); e == nil || calls.Load() != 1 {
 		t.Fatal("duplicate identity")
+	}
+	req.Host = "localhost:18080"
+	req.Header.Set("Origin", "http://localhost:18080")
+	req.Header.Set("X-Tongmun-Local-Origin", "http://localhost:18080")
+	req.Header.Set("X-Tongmun-Email", "local@localhost.invalid")
+	if _, _, e := s.read(context.Background(), req, "local@localhost.invalid", ""); e != nil || calls.Load() != 2 {
+		t.Fatalf("local query: %v", e)
 	}
 }
 
@@ -139,5 +146,39 @@ func TestRoleScopedTail(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 403 {
 		t.Fatalf("revocation: %d", res.StatusCode)
+	}
+}
+
+func TestSameWebOrigin(t *testing.T) {
+	const local = "http://localhost:18080"
+	for _, tc := range []struct {
+		host             string
+		origins, markers []string
+		want             bool
+	}{
+		{"logs.example", []string{"https://logs.example"}, nil, true},
+		{"logs.example", []string{"http://logs.example"}, nil, false},
+		{"logs.example", []string{"http://logs.example"}, []string{"http://logs.example"}, false},
+		{"logs.example", []string{"https://other.example"}, nil, false},
+		{"localhost:18080", []string{local}, []string{local}, true},
+		{"localhost:65535", []string{"http://localhost:65535"}, []string{"http://localhost:65535"}, true},
+		{"localhost:18080", []string{local}, nil, false},
+		{"localhost:18080", nil, []string{local}, false},
+		{"localhost:18080", []string{local, local}, []string{local}, false},
+		{"localhost:18080", []string{local}, []string{local, local}, false},
+		{"localhost:18080", []string{local}, []string{"http://localhost:18081"}, false},
+		{"localhost:18081", []string{local}, []string{local}, false},
+		{"localhost:18080", []string{"https://localhost:18080"}, []string{local}, false},
+		{"localhost:018080", []string{"http://localhost:018080"}, []string{"http://localhost:018080"}, false},
+		{"localhost:80", []string{"http://localhost:80"}, []string{"http://localhost:80"}, false},
+		{"localhost:65536", []string{"http://localhost:65536"}, []string{"http://localhost:65536"}, false},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/logman/api/ds/query", nil)
+		r.Host = tc.host
+		r.Header["Origin"] = tc.origins
+		r.Header["X-Tongmun-Local-Origin"] = tc.markers
+		if _, ok := fixed(r, "", time.Now()); ok != tc.want {
+			t.Errorf("host=%q origin=%q local=%q want=%v", tc.host, tc.origins, tc.markers, tc.want)
+		}
 	}
 }

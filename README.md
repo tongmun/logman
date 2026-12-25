@@ -35,8 +35,9 @@ CGO_ENABLED=0 GOOS=linux go build -o logman ./cmd/logman
 - 통문 서비스 등록명은 `logman`이다. 내부 주소는 `http://logman.logman.svc:8080`이고 사용자는 FrontMan에서 `/logman/`을 연다.
 - 생성된 `artifacts/authz.json`을 통문의 인가 목록 디렉터리에 `logman.json`으로 제공한다. RoleMan의 `route/logman`에서 조회 담당자에게 이 목록의 작업 17개만 부여한다. 통문이 HTTP 요청마다 인가를 확인한다. 화면 접근은 **전 서비스 운영 로그** 열람 권한을 의미한다. 서비스별 열람 제한이 필요한 사용자에게 이 권한을 부여하지 않는다.
 - 용골의 통문 인증 미들웨어가 단일 이메일 헤더를 확인한다. 8080은 인증된 통문만 접근할 수 있도록 네임스페이스와 파드 레이블을 함께 제한한다. NetworkPolicy를 실제로 집행하고 해당 레이블을 보호하는 클러스터가 필수다. 일반 클라이언트나 다른 프록시가 헤더를 직접 전달할 수 있는 환경에서는 사용하지 않는다.
-- LogMan은 브라우저의 쿠키와 인증 헤더를 Grafana로 전달하지 않는다. 검증된 이메일의 해시에서 읽기 전용 가명 계정을 만든다. 대시보드 UID는 `logman`이며 브라우저에서 지정한 원격 주소, 쿼리, 범위 및 본문은 전달하지 않는다. 쿼리는 서버가 생성한다. Grafana의 시간 선택을 바꿔도 실제 조회 범위는 최근 15분이다. 사용자 방문 이력 API는 열지 않으므로 차단 응답이 정상이다.
+- LogMan은 브라우저의 쿠키와 인증 헤더를 Grafana로 전달하지 않는다. 검증된 이메일의 해시에서 읽기 전용 가명 계정을 만든다. 대시보드 UID는 `logman`이며 브라우저에서 지정한 원격 주소, 쿼리, 범위 및 본문은 전달하지 않는다. 쿼리는 서버가 생성한다. 밝은 키오스크 화면의 통문 링크로 홈으로 돌아갈 수 있다. 시간 선택기는 숨기고 30초마다 갱신한다. 사용자 방문 이력 API는 열지 않으므로 차단 응답이 정상이다.
 - Grafana는 LogMan과 같은 파드에 두며 별도 Service로 노출하지 않는다. [Grafana Auth Proxy](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/)의 허용 원본은 루프백이다. 임시 데이터 디렉터리는 파드 교체 때 초기화된다. 대시보드와 데이터 소스는 매번 ConfigMap으로 복원한다.
+- Grafana 조회 POST는 통문의 HTTPS 출처와 Host가 일치해야 한다. 로컬 모드에서는 통문이 검증해 전달한 `X-Tongmun-Local-Origin`, 브라우저의 `Origin`, 요청 Host가 모두 같은 `http://localhost:<포트>`를 가리켜야 한다. 포트는 1024~65535 범위의 앞자리 0 없는 숫자만 허용한다. 통문은 외부에서 들어온 로컬 표시를 제거해야 한다.
 - 고정한 판은 Grafana 13.4.1, Loki 3.7.11, OpenTelemetry Collector Contrib 0.167.0이다. Grafana 교체 시 대시보드 API와 정적 자산 경로를 다시 검증한다.
 
 ## 수집과 보존

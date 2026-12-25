@@ -1,11 +1,71 @@
 {
-  "title":"Overview","uid":"logman","schemaVersion":41,"version":1,
-  "editable":false,"timezone":"browser","refresh":"30s",
-  "time":{"from":"now-15m","to":"now"},
-  "annotations":{"list":[]},"templating":{"list":[]},
-  "panels":[{"id":1,"title":"최근 15분 · 운영 로그 200건","type":"logs",
-    "datasource":{"type":"loki","uid":"loki"},
-    "gridPos":{"h":20,"w":24,"x":0,"y":0},
-    "options":{"showTime":true,"wrapLogMessage":true},
-    "targets":[{"expr":"{service_name=~\".+\"}","refId":"A","queryType":"range","maxLines":200,"datasource":{"type":"loki","uid":"loki"}}]}]
+  "title": "Overview",
+  "uid": "logman",
+  "schemaVersion": 41,
+  "version": 2,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "30s",
+  "timepicker": {
+    "hidden": true
+  },
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 2,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "html",
+        "content": "<p><a href=\"/\" target=\"_self\">← 통문</a>　/　LogMan</p><h2>운영 로그</h2>"
+      }
+    },
+    {
+      "id": 1,
+      "title": "최근 15분 · 최대 200건 · 30초마다 갱신",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 3
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "expr": "{service_name=~\".+\"}",
+          "refId": "A",
+          "queryType": "range",
+          "maxLines": 200,
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ]
+    }
+  ]
 }
